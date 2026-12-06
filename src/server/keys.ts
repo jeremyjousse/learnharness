@@ -44,6 +44,7 @@ import {
 	AUTH_PROVIDER_KEYS,
 	AUTH_PROVIDER_ENV_VARS,
 	CUSTOM_PROVIDER,
+	VERTEX_PROVIDER,
 	type AuthKeyInfo,
 	type AuthKeyStatus,
 	genericProviderKeyGuard,
@@ -58,6 +59,7 @@ import { customProviderAvailable, installCustomProviderSource } from "./custom-p
 import { claudeCodeAvailable } from "./claude-code-config.ts";
 import { CLAUDE_CODE_PROVIDER } from "../agent/claude-code/constants.ts";
 import { CUSTOM_AUTH_BINDING } from "../core/custom-provider-auth.ts";
+import { syncVertexEnv, VERTEX_ENV_VARS, vertexAvailable } from "./vertex.ts";
 
 // Shared HMR-stable provenance lets external CLIs exclude file-only injections
 // without importing this store-backed module into the agent layer.
@@ -101,12 +103,14 @@ export function initAuthEnv(): void {
 		// semantics, exactly like the curated vars.
 		...AUTH_PROVIDER_ENV_VARS,
 		CUSTOM_PROVIDER.envVar,
+		...VERTEX_ENV_VARS,
 	]);
 	if (envKeysIgnored()) {
 		// THE FRESH-USER SWITCH: delete every managed env var (re-run on
 		// every call — a reintroduced var never resurrects). realEnv stays
 		// EMPTY (nothing counts as env); the fill-gap below then reflects
 		// auth.json keys so engines still see mid-session additions.
+		record.realEnv.clear();
 		for (const name of managed) {
 			delete process.env[name];
 		}
@@ -123,6 +127,7 @@ export function initAuthEnv(): void {
 			record.fillGap.add(name);
 		}
 	}
+	syncVertexEnv();
 }
 
 /** Is this env-var name one the keys system manages (curated, provider,
@@ -198,6 +203,7 @@ export function keyValue(id: string): string | undefined {
  * no key at all: nothing to gate, present by definition. */
 export function providerKeyPresent(provider: string): boolean {
 	if (provider === CUSTOM_PROVIDER.id) return customProviderAvailable();
+	if (provider === VERTEX_PROVIDER.id) return vertexAvailable();
 	// Explicit opt-in + installation only, never authentication readiness.
 	// Consulted at admission, not inside already-running agent loops.
 	if (provider === CLAUDE_CODE_PROVIDER) return claudeCodeAvailable();

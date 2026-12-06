@@ -12,6 +12,7 @@ import {
 	type ModelSlotName,
 	type ProviderKeyMissing,
 } from "../../core/settings.ts";
+import { teachingLanguageInstruction, type TeachingLanguage } from "../../core/teaching-language.ts";
 import type { PiEngine } from "../models.ts";
 import { isSubscriptionProvider } from "../subscription-connections.ts";
 import { chatGPTStreamError } from "../chatgpt-stream.ts";
@@ -500,11 +501,13 @@ function runExtractor(
 	batchIds: ReadonlySet<string>,
 	signal: AbortSignal | undefined,
 	onStep: (usage: Usage, model: string, step: number, finishReason: string, tools: string) => void,
+	teachingLanguage?: TeachingLanguage,
 ): Promise<SessionFindings> {
 	// Chains in (the wire), chains out (the store) — no translation seam
 	// since chains-primary. Validation runs at the submit seam (error-back)
 	// over the MIXED namespace: local ids + existing graph ids, plus the
 	// session anchor law (messageId ∈ the current batch, 2026-10-13).
+	const languageDirective = teachingLanguageInstruction(teachingLanguage, "extraction");
 	return runSubmitAgent<SessionFindingsSubmit>({
 		role: "extractor",
 		// Debug recorder key: the source id (the run's ledger key — the
@@ -515,7 +518,7 @@ function runExtractor(
 		parameters: sessionFindingsSchema,
 		fill: fillFindings,
 		validate: (value) => validateSessionAnchors(value, batchIds) ?? validateFindingsChains(value, existingIds),
-		systemPrompt: EXTRACTOR_INSTRUCTIONS,
+		systemPrompt: languageDirective ? `${EXTRACTOR_INSTRUCTIONS}\n\n${languageDirective}` : EXTRACTOR_INSTRUCTIONS,
 		prompt,
 		engine,
 		signal,
@@ -536,7 +539,9 @@ function runNotesExtractor(
 	existingIds: ReadonlySet<string>,
 	signal: AbortSignal | undefined,
 	onStep: (usage: Usage, model: string, step: number, finishReason: string, tools: string) => void,
+	teachingLanguage?: TeachingLanguage,
 ): Promise<NotesFindings> {
+	const languageDirective = teachingLanguageInstruction(teachingLanguage, "extraction");
 	return runSubmitAgent<FindingsSubmit>({
 		role: "extractor",
 		// Debug recorder key: the notes' source id (the ledger key).
@@ -546,7 +551,7 @@ function runNotesExtractor(
 		parameters: findingsSchema,
 		fill: fillNotesFindings,
 		validate: (value) => validateFindingsChains(value, existingIds),
-		systemPrompt: NOTES_EXTRACTOR_INSTRUCTIONS,
+		systemPrompt: languageDirective ? `${NOTES_EXTRACTOR_INSTRUCTIONS}\n\n${languageDirective}` : NOTES_EXTRACTOR_INSTRUCTIONS,
 		prompt,
 		engine,
 		signal,
@@ -847,6 +852,8 @@ export interface ExtractionPipelineDeps extends GraphDeps, ExtractionModels {
 	/** Optional async preflight hook (e.g., refreshing subscription model
 	 *  catalogs) run before readiness validation. */
 	prepareStages?: () => Promise<void> | undefined;
+	/** Optional teaching language for extracted proposition names/statements. */
+	getTeachingLanguage?: () => TeachingLanguage | undefined;
 }
 
 export type StartChatExtractionResult =
@@ -1124,6 +1131,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 				recordStep(jobKey, "extractor", callUsage(usage), model);
 				console.info(`[extraction] extractor step ${step}: ${finishReason}, tools: ${tools}`);
 			},
+			deps.getTeachingLanguage?.(),
 		);
 		console.info(`[extraction ${jobKey}] extractor done in ${Math.round(performance.now() - t0)}ms`);
 		return findings;
@@ -1509,6 +1517,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 				recordStep(jobKey, "extractor", callUsage(usage), model);
 				console.info(`[extraction] extractor step ${step}: ${finishReason}, tools: ${tools}`);
 			},
+			deps.getTeachingLanguage?.(),
 		);
 		console.info(`[extraction ${jobKey}] notes extractor done in ${Math.round(performance.now() - t0)}ms`);
 		return findings;

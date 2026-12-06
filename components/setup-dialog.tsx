@@ -40,7 +40,7 @@ import { useEffect, useRef, useState } from "react";
 import { HostDialog } from "@/components/host-dialog";
 import { useInteractionLayers } from "@/components/interaction-layers";
 import type React from "react";
-import { type ModelCatalogEntry, type ModelSlotName, type ModelsSettings, CUSTOM_PROVIDER } from "@/src/core";
+import { type ModelCatalogEntry, type ModelSlotName, type ModelsSettings, CUSTOM_PROVIDER, VERTEX_PROVIDER } from "@/src/core";
 import { prettyModel } from "@/components/usage-format";
 import { ModelMenuList } from "@/components/settings/model-menu";
 import { MenuShell } from "@/components/menu-shell";
@@ -48,7 +48,7 @@ import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-sig
 import { MODEL_CATALOG_LOAD_ERROR, useModelCatalog } from "@/components/model-catalog";
 import { savedSlotsConfigured } from "@/components/setup-cta";
 import { Hint } from "@/components/ui/hint";
-import { type ProviderKeyInfo, CUSTOM_PROVIDER_INFO, CustomEndpointSetup } from "@/components/settings/keys-section";
+import { type ProviderKeyInfo, CUSTOM_PROVIDER_INFO, CustomEndpointSetup, VERTEX_PROVIDER_INFO, VertexSetup } from "@/components/settings/keys-section";
 import { ProviderMenuList } from "@/components/settings/model-menu";
 import { ChatGPTBackgroundAccess } from "@/components/settings/chatgpt-connection";
 import { NativeSubscriptionBackgroundAccess, SubscriptionConnections } from "@/components/settings/subscription-connections";
@@ -137,6 +137,8 @@ export function SetupKeysBody({
 	menuAnchor,
 	isCustom,
 	onCustomSaved,
+	isVertex,
+	onVertexSaved,
 }: {
 	/** The full provider roster (GET /api/keys providers) — undefined
 	 *  while it loads; the picker renders an honest empty state then. */
@@ -156,9 +158,11 @@ export function SetupKeysBody({
 	/** The MenuShell anchor — wired by the wrapper (its triggerRef). */
 	menuAnchor: React.RefObject<HTMLDivElement | null>;
 	/** Chosen provider is the custom endpoint: a base URL field joins the key
-	 *  field. All three optional so plain-key callers (and tests) stay unchanged. */
+	 *  field. All optional so plain-key callers (and tests) stay unchanged. */
 	isCustom?: boolean;
 	onCustomSaved?: () => void;
+	isVertex?: boolean;
+	onVertexSaved?: () => void;
 }) {
 	return (
 		<div className="flex flex-col gap-3 px-6 py-5" data-testid="setup-stage-keys">
@@ -193,7 +197,7 @@ export function SetupKeysBody({
 						</MenuShell>
 					)}
 				</div>
-				{provider && (isCustom ? <CustomEndpointSetup onSaved={onCustomSaved ?? onSave} /> : (
+				{provider && (isCustom ? <CustomEndpointSetup onSaved={onCustomSaved ?? onSave} /> : isVertex ? <VertexSetup onSaved={onVertexSaved ?? onSave} /> : (
 					<div className="flex max-w-96 flex-col gap-2">
 						<div className="flex items-center gap-2">
 							<input
@@ -418,7 +422,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 	}
 
 	const keysBody = <SetupKeysBody
-		providers={keyProviders ? [...keyProviders, CUSTOM_PROVIDER_INFO] : undefined}
+		providers={keyProviders ? [...keyProviders, CUSTOM_PROVIDER_INFO, VERTEX_PROVIDER_INFO] : undefined}
 		provider={keyProvider}
 		value={keyValue}
 		saving={keySaving}
@@ -427,6 +431,8 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 		menuAnchor={keyTriggerRef}
 		isCustom={keyProvider?.id === CUSTOM_PROVIDER.id}
 		onCustomSaved={() => { setKeyProvider(null); notifySettingsSaved("keys"); }}
+		isVertex={keyProvider?.id === VERTEX_PROVIDER.id}
+		onVertexSaved={() => { setKeyProvider(null); notifySettingsSaved("keys"); }}
 		onToggleMenu={() => setKeyMenuOpen((v) => !v)}
 		onCloseMenu={() => setKeyMenuOpen(false)}
 		onPick={(p) => { setKeyProvider(p); setKeyMenuOpen(false); setKeyError(null); }}

@@ -16,6 +16,7 @@ import {
 	parseGeneralSettingsBody,
 	parseCompactionSettingsBody,
 	parseGraphSettingsBody,
+	parseVertexSettingsBody,
 	SETTINGS_SECTIONS,
 } from "../src/server/settings-body.ts";
 
@@ -293,8 +294,28 @@ describe("SETTINGS_SECTIONS (the route's section map)", () => {
 		// connected through POST /api/custom-provider.
 		assert.deepEqual(
 			Object.keys(SETTINGS_SECTIONS),
-			["general", "chat", "agent", "appearance", "graph", "compaction", "models", "dictation", "claudeCode"],
+			["general", "chat", "agent", "appearance", "graph", "compaction", "models", "dictation", "claudeCode", "vertex"],
 		);
+	});
+});
+
+describe("parseVertexSettingsBody", () => {
+	it("parses {} and valid trimmed project/location", () => {
+		assert.deepEqual(parseVertexSettingsBody({}), { ok: true, settings: {} });
+		assert.deepEqual(
+			parseVertexSettingsBody({ project: "  my-gcp-project ", location: " global ", ignored: 1 }),
+			{ ok: true, settings: { project: "my-gcp-project", location: "global" } },
+		);
+		assert.deepEqual(
+			parseVertexSettingsBody({ location: "us-central1" }),
+			{ ok: true, settings: { location: "us-central1" } },
+		);
+	});
+
+	it("rejects empty or non-string fields", () => {
+		for (const bad of [null, [], "str", { project: "" }, { project: "   " }, { project: 123 }, { location: "" }, { location: null }]) {
+			assert.equal(parseVertexSettingsBody(bad).ok, false);
+		}
 	});
 });
 

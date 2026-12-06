@@ -215,12 +215,17 @@ async function fetchShard(provider: string, signal: AbortSignal): Promise<Model<
 }
 
 async function refresh(state: State): Promise<ModelCatalogRefreshOutcome> {
-	const configured = AUTH_PROVIDER_KEYS.filter(({ id }) => builtins.has(id) && providerKeyPresent(id));
-	if (!configured.length) return "no-providers";
+	const configuredIds = AUTH_PROVIDER_KEYS
+		.filter(({ id }) => builtins.has(id) && providerKeyPresent(id))
+		.map(({ id }) => id);
+	if (builtins.has("google-vertex") && providerKeyPresent("google-vertex")) {
+		configuredIds.push("google-vertex");
+	}
+	if (!configuredIds.length) return "no-providers";
 	const controller = new AbortController();
 	const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
 	try {
-		const shards = await Promise.all(configured.map(async ({ id }) => [id, await fetchShard(id, signal)] as const));
+		const shards = await Promise.all(configuredIds.map(async (id) => [id, await fetchShard(id, signal)] as const));
 		signal.throwIfAborted();
 		const snapshot: Catalog = new Map(state.snapshot);
 		for (const [provider, models] of shards) {

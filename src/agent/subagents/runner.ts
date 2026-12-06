@@ -27,6 +27,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { ModelRole } from "../../../config.ts";
 import { ROLE_SLOT, modelsNotConfigured, type ModelSlotName, type ProviderKeyMissing } from "../../core/settings.ts";
+import type { TeachingLanguage } from "../../core/teaching-language.ts";
 import type { ChatStore, JobStore } from "../../core/ports.ts";
 import { runDemoBuilder } from "./demo-builder.ts";
 import { runPdfReaderAgent } from "./pdf-reader.ts";
@@ -96,6 +97,8 @@ export interface JobRunnerDeps {
 	 *  Injected because the agent layer may not read the key store; absent
 	 *  in tests that inject engines directly (test engines never owe a key). */
 	providerKeyMissing?: (provider: string, tier: ModelSlotName) => ProviderKeyMissing | null;
+	/** Optional teaching language for learner-facing visuals and demos. */
+	teachingLanguage?: () => TeachingLanguage | undefined;
 }
 
 export interface JobRunner {
@@ -431,6 +434,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 					engine: model,
 					abortSignal: loop.abortSignal,
 					chatId: loop.chatId,
+					teachingLanguage: deps.teachingLanguage?.(),
 					onUsage: (usage) => loop.onUsage(piUsageToStep(usage)),
 					onActivity: (line) => jobStore.updateJob(jobId, { activity: line }),
 				},
@@ -486,6 +490,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 						engine: model,
 						abortSignal: loop.abortSignal,
 						chatId: loop.chatId,
+						teachingLanguage: deps.teachingLanguage?.(),
 						onUsage: (usage) => loop.onUsage(piUsageToStep(usage)),
 						onActivity: (line) => jobStore.updateJob(jobId, { activity: line }),
 					},

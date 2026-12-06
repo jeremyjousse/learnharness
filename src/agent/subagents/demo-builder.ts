@@ -5,6 +5,7 @@ import { serverExecute } from "../tool-execute.ts";
 import type { PiEngine } from "../models.ts";
 import { runSubagent } from "./pi-run.ts";
 import type { DemoResult } from "../../core/contracts.ts";
+import { teachingLanguageInstruction, type TeachingLanguage } from "../../core/teaching-language.ts";
 import { getHeadless, type DemoRunResult, type HeadlessApi } from "./headless.ts";
 import { healToolRecord } from "../tools/heal.ts";
 
@@ -44,6 +45,7 @@ export interface DemoBuilderOptions {
 	onUsage?: (usage: Usage) => void;
 	/** Debug: raw provider-event recording key (LH_PROVIDER_EVENTS=1). */
 	chatId?: string;
+	teachingLanguage?: TeachingLanguage;
 }
 
 const INSTRUCTIONS = `You are a demo builder — a specialist sub-agent inside a learning application. You
@@ -202,12 +204,14 @@ export async function runDemoBuilder(input: DemoBuilderInput, opts: DemoBuilderO
 		"Build the demo, test it with run_demo, iterate until PASSED, then finish with your notes.",
 	].join("\n");
 
+	const languageDirective = teachingLanguageInstruction(opts.teachingLanguage, "demo");
+	const systemPrompt = languageDirective ? `${INSTRUCTIONS}\n\n${languageDirective}` : INSTRUCTIONS;
 	let finalText = "";
 	try {
 		const result = await runSubagent(Object.values(createDemoBuilderTools(state, headless, opts.onActivity)), {
 			role: "demoBuilder",
 			engine: opts.engine,
-			systemPrompt: INSTRUCTIONS,
+			systemPrompt,
 			prompt,
 			maxTurns: opts.maxSteps,
 			abortSignal: opts.abortSignal,

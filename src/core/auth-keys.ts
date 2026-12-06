@@ -157,6 +157,12 @@ export const CUSTOM_PROVIDER = {
 	label: "Custom endpoint",
 } as const;
 
+export const VERTEX_PROVIDER = {
+	id: "google-vertex",
+	envVar: "GOOGLE_CLOUD_PROJECT",
+	label: "Google Vertex AI",
+} as const;
+
 /** Every distinct env var a model-provider key rides in (the write side's
  *  writability check — see isProviderEnvVar below; also drives which
  *  PRESENT provider vars surface as status rows). */

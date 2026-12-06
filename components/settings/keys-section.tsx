@@ -29,11 +29,14 @@ import {
 	CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW,
 	CUSTOM_MODEL_DEFAULT_MAX_TOKENS,
 	CUSTOM_PROVIDER,
+	VERTEX_DEFAULT_LOCATION,
+	VERTEX_PROVIDER,
 	normalizeBaseUrl,
 	type AuthKeyStatus,
 	type AuthProviderInfo,
 	type CustomModel,
 	type CustomModelOverride,
+	type VertexStatus,
 } from "@/src/core";
 import { SettingsGroup } from "./controls.tsx";
 import { SubscriptionConnections } from "./subscription-connections.tsx";
@@ -75,6 +78,23 @@ async function readCustomStatus(inspectKey = false): Promise<CustomStatus> {
 	return { keyReuseRequired: Boolean(cp.keyReuseRequired), revision: response.headers.get("etag") ?? "", authMode: cp.authMode ?? "keyless", keySource: cp.keySource ?? "none", baseUrl: cp.baseUrl ?? "", models: cp.models ?? [], overrides: cp.overrides ?? {}, manualModels: cp.manualModels ?? [], keyPresent: Boolean(cp.keyPresent) };
 }
 
+async function readVertexStatus(): Promise<VertexStatus | null> {
+	const response = await fetch("/api/vertex", { cache: "no-store" });
+	if (!response.ok) throw new Error("Unable to load Google Vertex AI configuration.");
+	const v = await response.json() as Partial<VertexStatus>;
+	if (typeof v.adcPresent !== "boolean") return null;
+	return {
+		project: typeof v.project === "string" ? v.project : "",
+		location: typeof v.location === "string" ? v.location : "",
+		projectSource: v.projectSource ?? "none",
+		locationSource: v.locationSource ?? "none",
+		adcPresent: v.adcPresent,
+		adcPath: typeof v.adcPath === "string" ? v.adcPath : "",
+		adcSource: v.adcSource ?? "none",
+		ready: Boolean(v.ready),
+	};
+}
+
 /** The curated tools group, pinned by id (the catalog owns the copy;
  *  these ids are the contract). Derived from the catalog (search wave,
  *  2026-09-20: the Google CSE pair retired, Tavily + Brave joined) — the
@@ -86,6 +106,12 @@ export const CUSTOM_PROVIDER_INFO: ProviderKeyInfo = {
 	id: CUSTOM_PROVIDER.id,
 	envVar: CUSTOM_PROVIDER.envVar,
 	label: CUSTOM_PROVIDER.label,
+};
+
+export const VERTEX_PROVIDER_INFO: ProviderKeyInfo = {
+	id: VERTEX_PROVIDER.id,
+	envVar: VERTEX_PROVIDER.envVar,
+	label: VERTEX_PROVIDER.label,
 };
 
 /** The classification driving the table groups. Pure — exported for
@@ -397,18 +423,23 @@ export function KeysSection({
 	const [custom, setCustom] = useState<CustomStatus | null>(null);
 	const [addingCustom, setAddingCustom] = useState(false);
 	const [customEditorMounted, setCustomEditorMounted] = useState(false);
+	const [vertex, setVertex] = useState<VertexStatus | null>(null);
+	const [addingVertex, setAddingVertex] = useState(false);
+	const [vertexEditorMounted, setVertexEditorMounted] = useState(false);
 	const editorScopeRef = useRef<HTMLDivElement>(null);
 	useInteractionLayer({
 		kind: "view", rootRef: editorScopeRef,
-		enabled: openRow !== null || adding !== null || addingCustom,
+		enabled: openRow !== null || adding !== null || addingCustom || addingVertex,
 		onClose: () => {
 			setOpenRow(null);
 			setAdding(null);
 			setAddingCustom(false);
+			setAddingVertex(false);
 			return "closed";
 		},
 	});
 	const discardCustomEditor = () => { setAddingCustom(false); setCustomEditorMounted(false); };
+	const discardVertexEditor = () => { setAddingVertex(false); setVertexEditorMounted(false); };
 	const discardProviderEditor = (id: string) => {
 		setAdding(null);
 		setAddingEditors(editors => editors.filter(provider => provider.id !== id));
@@ -430,6 +461,11 @@ export function KeysSection({
 			setCustom(await readCustomStatus());
 		} catch {
 			/* custom status unavailable — leave it unset */
+		}
+		try {
+			setVertex(await readVertexStatus());
+		} catch {
+			/* vertex status unavailable — leave it unset */
 		}
 	};
 
@@ -486,11 +522,26 @@ export function KeysSection({
 		return null;
 	}
 
+	async function disconnectVertex(): Promise<string | null> {
+		const res = await fetch("/api/settings/vertex", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({}) }).catch(() => null);
+		if (!res?.ok) return res ? ((await res.json().catch(() => ({}))).error ?? "Disconnect failed.") : "Disconnect failed. Check your connection.";
+		discardVertexEditor();
+		await reload();
+		notifySettingsSaved("keys");
+		return null;
+	}
+
 	if (loading || statuses === null) {
 		return <p className="px-6 py-5 text-xs text-muted-foreground/70">Loading keys…</p>;
 	}
 
 	const { providerRows, toolRows, unknownRows, addable } = classifyKeys(statuses, providers);
+	const vertexConfigured = Boolean(vertex && (vertex.project || vertex.location));
+	const addableProviders = [
+		...addable,
+		...(custom?.baseUrl ? [] : [CUSTOM_PROVIDER_INFO]),
+		...(vertexConfigured ? [] : [VERTEX_PROVIDER_INFO]),
+	];
 
 	async function saveNewProvider(p: ProviderKeyInfo, value: string) {
 		const err = await saveKey(p.envVar, value);
@@ -557,17 +608,50 @@ export function KeysSection({
 					/>
 					</div>
 				)}
+				{vertexConfigured && vertex && (
+					<VertexRow
+						status={vertex}
+						expanded={addingVertex}
+						onToggle={() => { setVertexEditorMounted(true); setAddingVertex((v) => !v); }}
+					/>
+				)}
+				{vertexEditorMounted && (
+					<div hidden={!addingVertex} inert={!addingVertex} style={{ display: addingVertex ? undefined : "none" }}>
+						<VertexEditor
+							active={addingVertex}
+							status={vertex}
+							onSaved={async () => {
+								discardVertexEditor();
+								await reload();
+								notifySettingsSaved("keys");
+							}}
+							onRefreshed={async () => {
+								await reload();
+								notifySettingsSaved("keys");
+							}}
+							onDelete={disconnectVertex}
+							onCancel={discardVertexEditor}
+						/>
+					</div>
+				)}
 				{providers !== undefined && (
 					<AddProviderRow
-						addable={custom?.baseUrl ? addable : [...addable, CUSTOM_PROVIDER_INFO]}
+						addable={addableProviders}
 						onPick={(p) => {
 							setAddError(null);
 							if (p.id === CUSTOM_PROVIDER.id) {
 								setAdding(null);
+								setAddingVertex(false);
 								setCustomEditorMounted(true);
 								setAddingCustom(true);
+							} else if (p.id === VERTEX_PROVIDER.id) {
+								setAdding(null);
+								setAddingCustom(false);
+								setVertexEditorMounted(true);
+								setAddingVertex(true);
 							} else {
 								setAddingCustom(false);
+								setAddingVertex(false);
 								setAddingEditors(editors => editors.some(provider => provider.id === p.id) ? editors : [...editors, p]);
 								setAdding(p);
 							}
@@ -1064,6 +1148,234 @@ function CustomEndpointEditor({
 			{(error || pinsError) && <button type="button" data-testid="custom-reload" onClick={() => void onReload()} className="text-left text-xs underline">Reload configuration</button>}
 			{error && (
 				<p role="alert" data-testid="custom-error" className="text-xs text-error">
+					{error}
+				</p>
+			)}
+		</div>
+	);
+}
+
+export function VertexSetup({ onSaved }: { onSaved: () => void | Promise<void> }) {
+	const [status, setStatus] = useState<VertexStatus | null>(null);
+	const [error, setError] = useState(false);
+	async function reload() {
+		try {
+			const next = await readVertexStatus();
+			if (!next) throw new Error("unavailable");
+			setStatus(next);
+			setError(false);
+		} catch {
+			setError(true);
+		}
+	}
+	useEffect(() => { void reload(); }, []);
+	if (!status || error) {
+		return <div className="text-xs">{error ? "Unable to load Google Vertex AI configuration." : "Loading Google Vertex AI configuration…"}{error && <button type="button" onClick={() => void reload()} className="ml-2 underline">Retry</button>}</div>;
+	}
+	return <VertexEditor setup status={status} onSaved={onSaved} onRefreshed={reload} onCancel={reload} />;
+}
+
+function VertexRow({
+	status,
+	expanded,
+	onToggle,
+}: {
+	status: VertexStatus;
+	expanded: boolean;
+	onToggle: () => void;
+}) {
+	const envOwned = status.projectSource === "env" && status.locationSource === "env";
+	const line = `${status.project || "no project"} · ${status.location || "no location"}${envOwned ? " · env" : ""}${status.adcPresent ? "" : " · ADC missing"}`;
+	return (
+		<div data-testid="vertex-row">
+			<button
+				type="button"
+				data-testid="vertex-row-btn"
+				aria-expanded={expanded}
+				onClick={onToggle}
+				className="flex w-full items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left cursor-pointer transition-colors hover:bg-accent/50"
+			>
+				<span className="font-ui text-xs text-foreground">{VERTEX_PROVIDER.label}</span>
+				<span data-testid="vertex-status" className="max-w-[60%] truncate font-mono text-[11px] text-muted-foreground">
+					{line}
+				</span>
+			</button>
+		</div>
+	);
+}
+
+function VertexEditor({
+	setup = false,
+	active = true,
+	status: initialStatus,
+	onSaved,
+	onRefreshed,
+	onCancel,
+	onDelete,
+}: {
+	setup?: boolean;
+	active?: boolean;
+	status: VertexStatus | null;
+	onSaved: () => void | Promise<void>;
+	onRefreshed?: () => void | Promise<void>;
+	onCancel: () => void;
+	onDelete?: () => Promise<string | null>;
+}) {
+	const projectRef = useRef<HTMLInputElement>(null);
+	const interactions = useOptionalInteractionLayers();
+	const [status, setStatus] = useState<VertexStatus | null>(initialStatus);
+	const [project, setProject] = useState(initialStatus?.project ?? "");
+	const [location, setLocation] = useState(initialStatus?.location || VERTEX_DEFAULT_LOCATION);
+	const [busy, setBusy] = useState(false);
+	const [checkingAdc, setCheckingAdc] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	useEffect(() => {
+		setStatus(initialStatus);
+		setProject(initialStatus?.project ?? "");
+		setLocation(initialStatus?.location || VERTEX_DEFAULT_LOCATION);
+	}, [initialStatus]);
+
+	const projectEnvOwned = status?.projectSource === "env";
+	const locationEnvOwned = status?.locationSource === "env";
+	const bothEnvOwned = Boolean(projectEnvOwned && locationEnvOwned);
+
+	useEffect(() => {
+		if (active && !projectEnvOwned && isInteractionScopeEligible(projectRef.current, interactions)) {
+			projectRef.current?.focus();
+		}
+	}, [active, projectEnvOwned, interactions]);
+
+	async function recheckAdc() {
+		if (checkingAdc) return;
+		setCheckingAdc(true);
+		setError(null);
+		try {
+			const next = await readVertexStatus();
+			if (next) {
+				setStatus(next);
+				await onRefreshed?.();
+			}
+		} catch {
+			setError("Unable to check local ADC credentials.");
+		} finally {
+			setCheckingAdc(false);
+		}
+	}
+
+	const canSave = !bothEnvOwned && Boolean(project.trim()) && Boolean(location.trim());
+
+	async function save() {
+		if (busy || !canSave) return;
+		setBusy(true);
+		setError(null);
+		const payload: { project?: string; location?: string } = {};
+		if (!projectEnvOwned) payload.project = project.trim();
+		if (!locationEnvOwned) payload.location = location.trim();
+		const res = await fetch("/api/settings/vertex", {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(payload),
+		}).catch(() => null);
+		if (!res || !res.ok) {
+			const b = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
+			setError(res ? (b?.error ?? `Save failed (${res.status})`) : "Save failed. Check your connection.");
+			setBusy(false);
+			return;
+		}
+		await onSaved();
+		setBusy(false);
+	}
+
+	return (
+		<div data-testid="vertex-editor" className="flex flex-col gap-2 rounded-sm px-1 py-1.5">
+			<div className="flex items-center gap-2">
+				<span className="w-24 shrink-0 font-ui text-xs text-foreground">Project ID</span>
+				<input
+					ref={projectRef}
+					type="text"
+					value={project}
+					onChange={(e) => setProject(e.target.value)}
+					onKeyDown={(e) => { if (e.key === "Enter" && canSave) void save(); }}
+					placeholder="my-gcp-project"
+					aria-label="Google Cloud project ID"
+					data-testid="vertex-project-input"
+					disabled={busy || projectEnvOwned}
+					className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50 disabled:opacity-50"
+				/>
+			</div>
+			<div className="flex items-center gap-2">
+				<span className="w-24 shrink-0 font-ui text-xs text-foreground">Location</span>
+				<input
+					type="text"
+					value={location}
+					onChange={(e) => setLocation(e.target.value)}
+					onKeyDown={(e) => { if (e.key === "Enter" && canSave) void save(); }}
+					placeholder={VERTEX_DEFAULT_LOCATION}
+					aria-label="Google Cloud location"
+					data-testid="vertex-location-input"
+					disabled={busy || locationEnvOwned}
+					className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50 disabled:opacity-50"
+				/>
+			</div>
+			<div className="flex flex-wrap items-center justify-between gap-2 text-[11px]" data-testid="vertex-adc-status">
+				<span className={status?.adcPresent ? "text-muted-foreground" : "text-error"}>
+					{status?.adcPresent
+						? `ADC found (${status.adcPath})`
+						: `ADC not found (${status?.adcPath || "~/.config/gcloud/application_default_credentials.json"}) — run: gcloud auth application-default login`}
+				</span>
+				<button
+					type="button"
+					onClick={() => void recheckAdc()}
+					disabled={checkingAdc || busy}
+					data-testid="vertex-adc-recheck"
+					className="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-40"
+				>
+					{checkingAdc ? "Checking…" : "Recheck"}
+				</button>
+			</div>
+			{(projectEnvOwned || locationEnvOwned) && (
+				<p className="text-[11px] text-muted-foreground" data-testid="vertex-env-owned">
+					Environment supplies {bothEnvOwned ? "Project ID and Location" : projectEnvOwned ? "Project ID" : "Location"}. Change the environment to replace {bothEnvOwned ? "them" : "it"}.
+				</p>
+			)}
+			<div className="flex items-center gap-2">
+				{!bothEnvOwned && (
+					<button
+						type="button"
+						onClick={() => void save()}
+						disabled={busy || !canSave}
+						data-testid="vertex-save"
+						className="shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
+					>
+						{busy ? "Saving…" : "Save"}
+					</button>
+				)}
+				{!setup && (
+					<button
+						type="button"
+						onClick={onCancel}
+						disabled={busy}
+						data-testid="vertex-cancel"
+						className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+					>
+						Cancel
+					</button>
+				)}
+				{!setup && onDelete && (status?.projectSource === "settings" || status?.locationSource === "settings") && (
+					<button
+						type="button"
+						onClick={async () => { setBusy(true); const err = await onDelete(); if (err) setError(err); setBusy(false); }}
+						disabled={busy}
+						data-testid="vertex-delete"
+						className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-error hover:underline"
+					>
+						Disconnect
+					</button>
+				)}
+			</div>
+			{error && (
+				<p role="alert" data-testid="vertex-error" className="text-xs text-error">
 					{error}
 				</p>
 			)}

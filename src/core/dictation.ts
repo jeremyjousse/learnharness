@@ -2,7 +2,7 @@
  * Source: https://developers.deepgram.com/docs/models-languages-overview
  * Multilingual is a separate mode; its supported language set differs.
  */
-const NOVA_3_LANGUAGES = [
+export const NOVA_3_LANGUAGES = [
 	["Afrikaans", ["af", "af-ZA"]],
 	["Arabic", ["ar", "ar-AE", "ar-SA", "ar-QA", "ar-KW", "ar-SY", "ar-LB", "ar-PS", "ar-JO", "ar-EG", "ar-SD", "ar-TD", "ar-MA", "ar-DZ", "ar-TN", "ar-IQ", "ar-IR"]],
 	["Armenian", ["hy"]],

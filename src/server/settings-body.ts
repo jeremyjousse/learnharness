@@ -28,11 +28,13 @@ import type {
 	ModelsSettings,
 	ModelSlot,
 	RoleModelOverride,
+	VertexSettings,
 } from "../core/settings.ts";
 import { BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, CUSTOM_MODEL_PIN_FLOOR, DISCLOSURE_KINDS, EXTRACTION_CHUNK_TOKENS_FLOOR, isTranscriptMaxWidth, MODEL_SLOTS, TRANSCRIPT_WIDTH_MAX_REM, TRANSCRIPT_WIDTH_MIN_REM } from "../core/settings.ts";
 import { WRITABLE_TOOL_KEYS } from "../core/pending.ts";
 import { isSearchEngineId, SEARCH_ENGINES } from "../core/search.ts";
 import { isDictationLanguage } from "../core/dictation.ts";
+import { isTeachingLanguage } from "../core/teaching-language.ts";
 import { parseFileAccessSettings } from "../core/file-access.ts";
 
 /** Parsed-or-rejected — `ok: false` carries the 400's error message. */
@@ -105,6 +107,26 @@ export function parseClaudeCodeSettingsBody(body: unknown): SettingsBodyResult<{
 	if (raw.enabled === undefined) return { ok: true, settings: {} };
 	if (typeof raw.enabled !== "boolean") return { ok: false, error: "enabled must be a boolean" };
 	return { ok: true, settings: { enabled: raw.enabled } };
+}
+
+/** vertex: non-secret GCP project/location config. Empty section disconnects. */
+export function parseVertexSettingsBody(body: unknown): SettingsBodyResult<VertexSettings> {
+	const raw = asRecord(body);
+	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	const settings: VertexSettings = {};
+	if (raw.project !== undefined) {
+		if (typeof raw.project !== "string" || !raw.project.trim()) {
+			return { ok: false, error: "project must be a non-empty string" };
+		}
+		settings.project = raw.project.trim();
+	}
+	if (raw.location !== undefined) {
+		if (typeof raw.location !== "string" || !raw.location.trim()) {
+			return { ok: false, error: "location must be a non-empty string" };
+		}
+		settings.location = raw.location.trim();
+	}
+	return { ok: true, settings };
 }
 
 /** agent.models: only the six known background roles; each override's
@@ -197,6 +219,12 @@ export function parseAgentSettingsBody(body: unknown): SettingsBodyResult<AgentS
 	const prompts = parseBooleanMap(raw.prompts, "prompts");
 	if (prompts.error) return { ok: false, error: prompts.error };
 	if (prompts.map) settings.prompts = prompts.map;
+	if (raw.teachingLanguage !== undefined) {
+		if (!isTeachingLanguage(raw.teachingLanguage)) {
+			return { ok: false, error: "Unsupported teaching language" };
+		}
+		settings.teachingLanguage = raw.teachingLanguage;
+	}
 	if (raw.search !== undefined) {
 		const search = asRecord(raw.search);
 		if (!search) return { ok: false, error: "search must be an object" };
@@ -535,6 +563,7 @@ export const SETTINGS_SECTIONS = {
 	models: parseModelsSettingsBody,
 	dictation: parseDictationSettingsBody,
 	claudeCode: parseClaudeCodeSettingsBody,
+	vertex: parseVertexSettingsBody,
 } as const;
 
 export type SettingsSectionName = keyof typeof SETTINGS_SECTIONS;

@@ -66,6 +66,8 @@ import {
 	COMPACTION_THRESHOLD_FLOOR,
 	MODEL_SLOTS,
 	SEARCH_ENGINES,
+	TEACHING_LANGUAGES,
+	teachingLanguageLabel,
 	resolveSettings,
 	isFileAccessFolder,
 	type AgentSettings,
@@ -74,12 +76,14 @@ import {
 	type ModelSlotName,
 	type ModelsSettings,
 	type SearchEngineId,
+	type TeachingLanguage,
 } from "@/src/core";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { prettyModel } from "@/components/usage-format";
 import { cn } from "@/lib/utils";
 import { SettingsGroup, SettingsRow, SettingsMenuTrigger, SettingsSegmentedControl, Toggle, CommitInput } from "./controls.tsx";
 import { ModelMenuList, ThinkingMenuList } from "./model-menu";
+import { SearchMenuList } from "./search-menu-list";
 import { ChatGPTBackgroundAccess } from "./chatgpt-connection";
 import { NativeSubscriptionBackgroundAccess } from "./subscription-connections";
 
@@ -263,6 +267,19 @@ export function composeSearchEngine(
 	return { ...agent, search: { engine } };
 }
 
+/** Compose: the teaching language preference. "auto" drops the key (matches learner). */
+export function composeTeachingLanguage(
+	agent: AgentSettings | undefined,
+	code: "auto" | TeachingLanguage,
+): AgentSettings {
+	if (code === "auto") {
+		if (!agent?.teachingLanguage) return { ...agent };
+		const { teachingLanguage: _drop, ...rest } = agent;
+		return { ...rest } as AgentSettings;
+	}
+	return { ...agent, teachingLanguage: code };
+}
+
 /** Prompt sections in display order; Shared is deduplicated and last. */
 export interface PromptSection {
 	id: keyof PromptView | "shared";
@@ -413,7 +430,7 @@ export function AgentSection({
 	const [switchError, setSwitchError] = useState<string | null>(null);
 	/** One open dropdown for the whole section: which slot (or the search
 	 *  row), which kind. */
-	const [openMenu, setOpenMenu] = useState<{ target: ModelSlotName | "search"; kind: "model" | "thinking" | "engine" | "cache" } | null>(null);
+	const [openMenu, setOpenMenu] = useState<{ target: ModelSlotName | "search" | "teachingLanguage"; kind: "model" | "thinking" | "engine" | "cache" | "language" } | null>(null);
 	const [advancedModels, setAdvancedModels] = useState(false);
 	const [workerConcurrencyError, setWorkerConcurrencyError] = useState<string | null>(null);
 	const menuAnchorRef = useRef<HTMLSpanElement>(null);
@@ -490,7 +507,11 @@ export function AgentSection({
 	useEffect(() => {
 		if (openMenu === null) return;
 		const onPointerDown = (e: PointerEvent) => {
-			const testid = openMenu.target === "search" ? "search-engine-menu" : `slot-${openMenu.kind}-menu-${openMenu.target}`;
+			const testid = openMenu.target === "search"
+				? "search-engine-menu"
+				: openMenu.target === "teachingLanguage"
+					? "teaching-language-menu"
+					: `slot-${openMenu.kind}-menu-${openMenu.target}`;
 			if (!interactions.isElementEligible(document.querySelector<HTMLElement>(`[data-testid="${testid}"]`))) return;
 			const target = e.target as Node;
 			if (menuAnchorRef.current?.contains(target)) return;
@@ -799,6 +820,56 @@ export function AgentSection({
 								label="graph tools"
 								onChange={(on) => onSectionChange(composeGraphTools(agent, on))}
 							/>
+						</SettingsRow>
+					);
+				})()}
+				{(() => {
+					const selected = agent?.teachingLanguage;
+					const open = openMenu?.target === "teachingLanguage";
+					return (
+						<SettingsRow
+							label="Teaching language"
+							hint="Language for lessons, questions, practice, visuals, and graph notes"
+							testid="teaching-language-row"
+						>
+							<span ref={open ? menuAnchorRef : undefined} className="relative flex items-center gap-2">
+								<MenuTrigger
+									value={teachingLanguageLabel(selected)}
+									emptyLabel="Auto (match learner)"
+									ariaLabel="Teaching language"
+									testid="teaching-language-trigger"
+									open={open}
+									onClick={() => setOpenMenu(open ? null : { target: "teachingLanguage", kind: "language" })}
+									widthClass="min-w-20 max-w-52"
+								/>
+								{open && (
+									<MenuShell
+										preferredSide="down"
+										anchorTestid="teaching-language-trigger"
+										testid="teaching-language-menu"
+										onClose={() => { setOpenMenu(null); return "closed"; }}
+										menuClass="flex w-72 max-w-[calc(100vw-1rem)] flex-col rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
+									>
+										<SearchMenuList
+											items={TEACHING_LANGUAGES}
+											itemKey={(item) => item.code}
+											searchTerms={(item) => [item.code, item.label]}
+											isSelected={(item) => item.code === (selected ?? "auto")}
+											onPick={(item) => {
+												onSectionChange(composeTeachingLanguage(agent, item.code));
+												setOpenMenu(null);
+											}}
+											searchTestid="teaching-language-search"
+											listTestid="teaching-language-list"
+											optionTestid={(item) => `teaching-language-${item.code}`}
+											ariaLabel="Search teaching languages"
+											placeholder="Search languages…"
+											empty="No languages match."
+											renderItem={(item) => <span className="text-card-foreground">{item.label}</span>}
+										/>
+									</MenuShell>
+								)}
+							</span>
 						</SettingsRow>
 					);
 				})()}
